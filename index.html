@@ -1,31 +1,62 @@
-<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PDF Studio — Bayes Lab</title><style>
-*{box-sizing:border-box}body{margin:0;font:15px system-ui;background:#e8ebef;color:#172332}header{background:#17334b;color:white;padding:14px;font-size:21px}nav{display:flex;flex-wrap:wrap;gap:7px;padding:10px;background:white;position:sticky;top:0;z-index:3}button,input,select{font:inherit;padding:7px;border:1px solid #bac5cf;border-radius:5px;background:white}button{cursor:pointer}button:hover{background:#dcebf7}main{display:flex;height:calc(100vh - 150px)}aside{width:160px;overflow:auto;background:#f7f8fa;padding:8px}aside button{display:block;width:100%;margin-bottom:8px}aside canvas{width:100%;height:auto}#view{flex:1;overflow:auto;padding:20px;text-align:center}#sheet{position:relative;display:inline-block;background:white;box-shadow:0 2px 10px #999}#page{display:block}#overlay{position:absolute;inset:0;touch-action:none}#status{padding:8px;background:white}dialog canvas{border:1px solid #aaa;touch-action:none;max-width:100%}dialog{max-width:95vw} .active{outline:2px solid #1675ae}footer{padding:8px;font-size:12px}
-</style><header>PDF Studio <small> · Bayes Lab · v0.1</small></header><nav>
-<button id="open">Apri PDF</button><button id="save">Salva copia</button><button id="prev">◀</button><span id="num">—</span><button id="next">▶</button><button id="minus">−</button><button id="plus">+</button><select id="mode"><option value="read">Leggi</option><option value="highlight">Evidenzia area</option><option value="text">Testo libero</option><option value="sign">Posiziona firma</option></select><input id="color" type="color" value="#ffff00"><button id="draw">Disegna firma</button><button id="importSign">Importa firma</button><button id="form">Compila modulo</button><button id="insert">Inserisci PDF</button><button id="remove">Elimina pagina</button><button id="left">Sposta prima</button><button id="right">Sposta dopo</button><button id="rotate">Ruota</button><button id="undo">Annulla</button><button id="redo">Ripristina</button></nav>
-<main><aside id="thumbs"></aside><section id="view"><div id="sheet"><canvas id="page"></canvas><canvas id="overlay"></canvas></div></section></main><div id="status">Apri un PDF. I documenti sono elaborati nel browser.</div><footer>Versione sperimentale · PDF.js e pdf-lib da CDN · Non usare su originali firmati digitalmente.</footer>
-<input hidden type="file" id="file" accept="application/pdf"><input hidden type="file" id="addfile" accept="application/pdf"><input hidden type="file" id="sigfile" accept="image/png,image/jpeg"><dialog id="sigdialog"><h3>Disegna la firma</h3><canvas id="sigcanvas" width="500" height="180"></canvas><p><button id="clearSig">Cancella</button><button id="acceptSig">Usa firma</button><button id="cancelSig">Chiudi</button></p></dialog>
-<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script><script type="module">
-import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs';
-pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs';
-const $=id=>document.getElementById(id), {PDFDocument,rgb,degrees,StandardFonts}=PDFLib;
-let bytes,reader,index=0,zoom=1.2,viewport,filename='documento',signature,history=[],future=[],busy=false,start=null;
-const status=t=>$('status').textContent=t;
-function action(id,fn){$(id).onclick=async()=>{if(busy)return;busy=true;try{await fn()}catch(e){status('Errore: '+e.message)}finally{busy=false}}}
-async function load(data){bytes=new Uint8Array(data);reader=await pdfjs.getDocument({data:bytes.slice()}).promise;index=Math.max(0,Math.min(index,reader.numPages-1));await render();await thumbs()}
-async function render(){if(!reader)return;const p=await reader.getPage(index+1);viewport=p.getViewport({scale:zoom});for(const id of ['page','overlay']){$(id).width=Math.ceil(viewport.width);$(id).height=Math.ceil(viewport.height)}await p.render({canvasContext:$('page').getContext('2d'),viewport}).promise;$('num').textContent=(index+1)+' / '+reader.numPages;document.querySelectorAll('#thumbs button').forEach((b,i)=>b.classList.toggle('active',i===index))}
-async function thumbs(){const root=$('thumbs');root.replaceChildren();for(let i=0;i<reader.numPages;i++){const p=await reader.getPage(i+1),v=p.getViewport({scale:0.18}),b=document.createElement('button'),c=document.createElement('canvas');c.width=v.width;c.height=v.height;b.append(c,document.createTextNode('Pagina '+(i+1)));root.append(b);b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('text/plain',String(i));b.ondragover=e=>e.preventDefault();b.ondrop=async e=>{e.preventDefault();const j=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(j)&&j>=0&&j<reader.numPages&&j!==i&&!busy){busy=true;try{await move(j,i)}catch(err){status(err.message)}finally{busy=false}}};b.onclick=async()=>{if(busy)return;busy=true;try{index=i;await render()}finally{busy=false}};await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise}root.children[index]?.classList.add('active')}
-async function edit(fn){if(!bytes)throw Error('Apri prima un PDF');const doc=await PDFDocument.load(bytes);await fn(doc);const next=await doc.save();history.push({bytes:bytes.slice(),index});future=[];await load(next);status('Modifica effettuata. Salva una copia.')}
-async function move(from,to){await edit(async d=>{const [p]=await d.copyPages(d,[from]);d.removePage(from);d.insertPage(to,p)});index=to;await render()}
-action('open',()=> $('file').click());$('file').onchange=async e=>{if(!e.target.files[0])return;try{filename=e.target.files[0].name.replace(/\.pdf$/i,'');index=0;history=[];future=[];await load(await e.target.files[0].arrayBuffer());status('PDF aperto')}catch(err){status(err.message)}e.target.value=''};
-action('save',()=>{if(!bytes)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));a.download=filename+'-modificato.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)});
-action('prev',async()=>{if(index>0){index--;await render()}});action('next',async()=>{if(reader&&index<reader.numPages-1){index++;await render()}});action('plus',async()=>{zoom=Math.min(3,zoom+.2);await render()});action('minus',async()=>{zoom=Math.max(.4,zoom-.2);await render()});
-action('remove',()=>{if(reader?.numPages>1&&confirm('Eliminare questa pagina?'))return edit(d=>d.removePage(index))});action('left',()=>{if(index>0)return move(index,index-1)});action('right',()=>{if(reader&&index<reader.numPages-1)return move(index,index+1)});action('rotate',()=>edit(d=>{const p=d.getPage(index);p.setRotation(degrees((p.getRotation().angle+90)%360))}));
-action('insert',()=> $('addfile').click());$('addfile').onchange=async e=>{try{const f=e.target.files[0];if(f)await edit(async d=>{const other=await PDFDocument.load(await f.arrayBuffer());const pages=await d.copyPages(other,other.getPageIndices());pages.forEach((p,i)=>d.insertPage(index+1+i,p))})}catch(err){status(err.message)}e.target.value=''};
-action('undo',async()=>{if(history.length){future.push({bytes:bytes.slice(),index});const h=history.pop();index=h.index;await load(h.bytes)}});action('redo',async()=>{if(future.length){history.push({bytes:bytes.slice(),index});const h=future.pop();index=h.index;await load(h.bytes)}});
-action('form',()=>edit(d=>{const fields=d.getForm().getFields();if(!fields.length)throw Error('Nessun campo AcroForm: usa Testo libero');for(const f of fields){const name=f.getName();if(typeof f.setText==='function'){const v=prompt(name,f.getText()||'');if(v!==null)f.setText(v)}else if(typeof f.check==='function'){const v=prompt(name+' (sì/no)',f.isChecked()?'sì':'no');if(v!==null){if(v.toLowerCase()==='sì')f.check();else f.uncheck()}}else if(typeof f.select==='function'){const v=prompt(name+' — '+f.getOptions().join(', '));if(v!==null)f.select(v)}}}));
-function point(e,c){const r=c.getBoundingClientRect();return [(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]}
-const sc=$('sigcanvas'),ctx=sc.getContext('2d');let drawing=false;ctx.lineWidth=2.5;ctx.lineCap='round';ctx.strokeStyle='#142d54';sc.onpointerdown=e=>{drawing=true;sc.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...point(e,sc))};sc.onpointermove=e=>{if(drawing){ctx.lineTo(...point(e,sc));ctx.stroke()}};sc.onpointerup=sc.onpointercancel=()=>drawing=false;
-action('draw',()=> $('sigdialog').showModal());action('clearSig',()=>ctx.clearRect(0,0,sc.width,sc.height));action('cancelSig',()=> $('sigdialog').close());action('acceptSig',()=>{signature=sc.toDataURL('image/png');$('sigdialog').close();$('mode').value='sign';status('Trascina un rettangolo per posizionare la firma')});action('importSign',()=> $('sigfile').click());$('sigfile').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{signature=r.result;$('mode').value='sign';status('Firma importata: trascina un rettangolo')};r.readAsDataURL(f);e.target.value=''};
-const ov=$('overlay'),oc=ov.getContext('2d');ov.onpointerdown=e=>{if(!reader||busy||$('mode').value==='read')return;start=point(e,ov);ov.setPointerCapture(e.pointerId)};ov.onpointermove=e=>{if(!start)return;const p=point(e,ov);oc.clearRect(0,0,ov.width,ov.height);oc.strokeStyle='#1675ae';oc.strokeRect(start[0],start[1],p[0]-start[0],p[1]-start[1])};ov.onpointercancel=()=>{start=null;oc.clearRect(0,0,ov.width,ov.height)};
-ov.onpointerup=async e=>{if(!start||busy)return;const end=point(e,ov),a=viewport.convertToPdfPoint(...start),b=viewport.convertToPdfPoint(...end),mode=$('mode').value;start=null;oc.clearRect(0,0,ov.width,ov.height);busy=true;try{const x=Math.min(a[0],b[0]),y=Math.min(a[1],b[1]),w=Math.abs(a[0]-b[0]),h=Math.abs(a[1]-b[1]);if(mode==='highlight'&&w>1&&h>1){const c=$('color').value;await edit(d=>d.getPage(index).drawRectangle({x,y,width:w,height:h,color:rgb(parseInt(c.slice(1,3),16)/255,parseInt(c.slice(3,5),16)/255,parseInt(c.slice(5,7),16)/255),opacity:.3}))}else if(mode==='text'){const t=prompt('Testo da inserire');if(t)await edit(async d=>{const font=await d.embedFont(StandardFonts.Helvetica);d.getPage(index).drawText(t,{x:a[0],y:a[1],size:12,font,color:rgb(0,0,0)})})}else if(mode==='sign'){if(!signature)throw Error('Disegna o importa una firma');if(w<2||h<2)throw Error('Trascina per definire le dimensioni');await edit(async d=>{const img=signature.startsWith('data:image/png')?await d.embedPng(signature):await d.embedJpg(signature);const s=Math.min(w/img.width,h/img.height);d.getPage(index).drawImage(img,{x,y,width:img.width*s,height:img.height*s})})}}catch(err){status(err.message)}finally{busy=false}};
-</script></html>
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="Leggi, annota, firma e organizza PDF nel tuo browser, senza inviare i documenti a un server.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>PDF Studio</title>
+<link rel="stylesheet" href="vendor/pdfjs/pdf_viewer.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="vendor/pdf-lib/pdf-lib.min.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg width="30" height="34" viewBox="0 0 30 34" fill="none" aria-hidden="true"><path d="M5 1h14l10 10v17a5 5 0 0 1-5 5H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4Z" fill="#ffffff"/><path d="M19 1v10h10" stroke="#90a5ba" stroke-width="1.5"/><path d="M8 16h14M8 21h14M8 26h8" stroke="#264e71" stroke-width="2" stroke-linecap="round"/></svg><span>PDF Studio<small>v0.2 beta</small></span></div>
+  <div id="filename" class="filename">Nessun documento aperto</div>
+  <div class="top-actions">
+    <button id="open" class="primary">Apri PDF</button>
+    <button id="save" data-doc>Salva PDF</button>
+  </div>
+</header>
+<nav class="toolbar" aria-label="Strumenti">
+  <div class="group" aria-label="Pagina"><button id="prev" data-doc title="Pagina precedente">‹</button><input id="pageNumber" type="number" min="1" value="1" aria-label="Vai alla pagina" data-doc><span id="num">/ —</span><button id="next" data-doc title="Pagina seguente">›</button></div>
+  <div class="group" aria-label="Zoom"><button id="minus" data-doc title="Riduci">−</button><span id="zoom">100%</span><button id="plus" data-doc title="Ingrandisci">+</button><button id="fit" data-doc title="Adatta alla larghezza">Adatta</button></div>
+  <label class="group search"><input id="query" type="search" placeholder="Cerca nel PDF" aria-label="Cerca nel PDF" data-doc><button id="find" data-doc title="Cerca">Cerca</button><button id="findPrev" data-doc title="Risultato precedente">‹</button><button id="findNext" data-doc title="Risultato successivo">›</button><span id="matches" aria-live="polite"></span></label>
+  <div class="group"><button id="undo" data-doc title="Annulla (Ctrl/Cmd+Z)">↶ Annulla</button><button id="redo" data-doc title="Ripristina (Ctrl/Cmd+Shift+Z)">↷</button></div>
+</nav>
+<nav class="toolbar second" aria-label="Modifica PDF">
+  <div class="group"><button id="read" class="tool is-active" data-mode="read" data-doc>Seleziona</button><button id="highlight" data-mode="highlight" class="tool" data-doc>Evidenzia</button><button id="underline" data-mode="underline" class="tool" data-doc>Sottolinea</button><button id="area" data-mode="area" class="tool" data-doc>Area</button><input id="color" type="color" value="#ffee55" aria-label="Colore annotazione"></div>
+  <div class="group"><button id="comment" data-mode="comment" class="tool" data-doc>Commento</button><button id="text" data-mode="text" class="tool" data-doc>Testo</button><button id="form" data-edit>Compila modulo</button></div>
+  <div class="group"><button id="draw">Disegna firma</button><button id="importSign">Importa firma</button><button id="sign" data-mode="sign" class="tool" data-edit>Posiziona firma</button><button id="forgetSign" title="Elimina la firma memorizzata">Dimentica firma</button></div>
+</nav>
+<main>
+<aside aria-label="Pagine del documento">
+  <div class="aside-head"><strong>Pagine</strong><span id="count"></span></div>
+  <div class="page-tools">
+    <button id="insert" data-edit>Inserisci PDF</button><button id="merge" data-edit>Unisci PDF</button><button id="extract" data-edit>Estrai</button><button id="blank" data-edit>+ Vuota</button><button id="rotate" data-edit>Ruota</button><button id="remove" data-edit class="danger">Elimina</button><button id="left" data-edit>↑ Sposta</button><button id="right" data-edit>↓ Sposta</button>
+  </div>
+  <div id="thumbs"></div>
+</aside>
+<section id="view" aria-label="Documento">
+  <div id="welcome"><div class="paper-icon" aria-hidden="true">PDF</div><h1>Apri un documento PDF</h1><p>Trascina un file qui oppure selezionalo dal tuo computer.</p><button id="welcomeOpen" class="primary">Scegli un PDF</button><p class="privacy">I PDF e le tue modifiche restano nel browser.</p></div>
+  <div id="sheet" hidden><canvas id="page"></canvas><div id="textLayer" class="textLayer"></div><canvas id="overlay"></canvas></div>
+</section>
+<aside id="notes" aria-label="Commenti della pagina"><div class="aside-head"><strong>Commenti</strong><button id="hideNotes" title="Chiudi pannello">×</button></div><div id="noteList"><p class="muted">Nessun documento.</p></div></aside>
+</main>
+<footer><span id="status" role="status" aria-live="polite">Pronto. Apri un PDF per iniziare.</span><span class="footer-actions"><button id="toggleNotes">Commenti</button><span id="offline">Verifica modalità offline…</span></span></footer>
+<input hidden type="file" id="file" accept=".pdf,application/pdf">
+<input hidden type="file" id="addfile" accept=".pdf,application/pdf" multiple>
+<input hidden type="file" id="sigfile" accept="image/png,image/jpeg">
+<dialog id="sigdialog">
+  <h2>Disegna la firma</h2><p>Usa il mouse, il trackpad o il dito.</p>
+  <canvas id="sigcanvas" width="600" height="200"></canvas>
+  <label class="check"><input id="rememberDraw" type="checkbox"> Ricorda la firma in questo browser</label>
+  <div class="dialog-actions"><button id="clearSig">Cancella</button><button id="cancelSig">Chiudi</button><button id="acceptSig" class="primary">Usa firma</button></div>
+</dialog>
+<dialog id="formDialog"><h2>Compila il modulo</h2><p>Modifica i campi e applica le modifiche.</p><div id="formFields"></div><div class="dialog-actions"><button id="cancelForm">Annulla</button><button id="applyForm" class="primary">Applica</button></div></dialog>
+<dialog id="entryDialog"><h2 id="entryTitle"></h2><label><span id="entryLabel">Testo</span><textarea rows="4" id="entryValue"></textarea></label><label id="sizeField">Dimensione del carattere <input type="number" min="6" max="72" value="12" id="fontSize"></label><div class="dialog-actions"><button id="cancelEntry">Annulla</button><button id="applyEntry" class="primary">Applica</button></div></dialog>
+<dialog id="extractDialog"><h2>Estrai pagine</h2><label>Numeri o intervalli, es. 1,3-5 <input id="range" placeholder="1,3-5"></label><p class="muted">Il PDF aperto non viene modificato.</p><div class="dialog-actions"><button id="cancelExtract">Annulla</button><button id="applyExtract" class="primary">Estrai PDF</button></div></dialog>
+</body></html>
