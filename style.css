@@ -4,3 +4,5 @@
 
 [hidden]{display:none!important}
 .thumb{flex:0 0 auto}
+
+.brand-text{display:flex;flex-direction:column;gap:3px;line-height:1.15}.brand-author{font-size:12px;font-weight:500;letter-spacing:0;color:#d6e5f1}
